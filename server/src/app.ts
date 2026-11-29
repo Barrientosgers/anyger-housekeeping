@@ -70,7 +70,7 @@ export function createApp(deps: {
   app.use(
     pinoHttp({
       logger,
-      autoLogging: { ignore: (req) => req.url === '/healthz' },
+      autoLogging: { ignore: (req) => req.url === '/healthz' || req.url === '/ping' },
       // Log method, path (no query string), status only. Never bodies or headers.
       serializers: {
         req: (req) => ({ id: req.id, method: req.method, url: String(req.url).split('?')[0] }),
@@ -81,6 +81,14 @@ export function createApp(deps: {
   app.use(clientIp(config.TRUST_CLOUDFLARE_IP));
   app.use(express.json({ limit: '20kb' }));
 
+  // Liveness only: answers without touching the database. Uptime monitors and the host's health
+  // check use this, because a query every few minutes keeps Neon's free compute awake around the
+  // clock and used up its monthly allowance (see docs/project-log.md, 2026-11-28).
+  app.get('/ping', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  // Readiness: also checks the database. For a human or a one-off check, not for polling.
   app.get('/healthz', async (_req, res) => {
     try {
       await pool.query('SELECT 1');

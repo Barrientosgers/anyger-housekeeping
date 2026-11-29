@@ -134,6 +134,31 @@ describe('response headers', () => {
     for (const res of checks) expect(res.headers['cache-control']).toBe('no-store');
   });
 
+  it('/ping answers without touching the database (so monitors do not keep it awake)', async () => {
+    const dbDown = await setup({
+      wrapPool: (pool) =>
+        new Proxy(pool, {
+          get(target, prop) {
+            if (prop === 'query') {
+              return () => {
+                throw new Error('the database must not be used by /ping');
+              };
+            }
+            return Reflect.get(target, prop, target);
+          },
+        }),
+    });
+    try {
+      const ping = await supertest(dbDown.app).get('/ping').expect(200);
+      expect(ping.body).toEqual({ ok: true });
+      expect(ping.headers['content-security-policy']).toContain("default-src 'self'");
+      // /healthz still reports a broken database honestly
+      await supertest(dbDown.app).get('/healthz').expect(503);
+    } finally {
+      await dbDown.pool.end();
+    }
+  });
+
   it('standard hardening headers are present and the server does not advertise itself', async () => {
     const res = await supertest(ctx.app).get('/healthz');
     expect(res.headers['content-security-policy']).toContain("default-src 'self'");
