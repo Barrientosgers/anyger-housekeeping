@@ -16,8 +16,17 @@ export class TimeError extends Error {
  *
  * - Spring forward: a time that does not exist (02:30 on 2026-03-08) is rejected.
  * - Fall back: a time that happens twice (01:30 on 2026-11-01) resolves to the first
- *   occurrence (daylight time), which is Luxon's default and is documented behavior.
+ *   occurrence (daylight time), always. Luxon alone does not guarantee this: it picks whichever
+ *   occurrence matches the offset in force *today*, so the answer used to change when the clocks did.
  */
+function firstOccurrence(local: DateTime): DateTime {
+  // A repeated wall-clock time happens again exactly one hour later. If one hour earlier shows the
+  // same wall-clock reading, `local` is the second pass; return the first.
+  const hourEarlier = local.minus({ hours: 1 });
+  const wall = (d: DateTime) => d.toFormat('yyyy-MM-dd HH:mm');
+  return wall(hourEarlier) === wall(local) ? hourEarlier : local;
+}
+
 export function localToUtc(date: string, time: string): Date {
   const local = DateTime.fromISO(`${date}T${time}`, { zone: TIME_ZONE });
   if (!local.isValid) throw new TimeError('invalid_datetime', `Invalid date/time: ${date} ${time}`);
@@ -25,7 +34,7 @@ export function localToUtc(date: string, time: string): Date {
   if (local.toFormat('yyyy-MM-dd') !== date || local.toFormat('HH:mm') !== time.slice(0, 5)) {
     throw new TimeError('nonexistent_local_time', `${date} ${time} does not exist in ${TIME_ZONE}`);
   }
-  return local.toUTC().toJSDate();
+  return firstOccurrence(local).toUTC().toJSDate();
 }
 
 /** Pacific wall-clock date and time for a UTC instant. */
@@ -53,5 +62,5 @@ export function localDaysToUtcRange(fromDate: string, toDate: string): [Date, Da
 export function resolveLocal(date: string, time: string): Date {
   const local = DateTime.fromISO(`${date}T${time}`, { zone: TIME_ZONE });
   if (!local.isValid) throw new TimeError('invalid_datetime', `Invalid date/time: ${date} ${time}`);
-  return local.toUTC().toJSDate();
+  return firstOccurrence(local).toUTC().toJSDate();
 }

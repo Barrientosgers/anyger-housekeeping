@@ -14,7 +14,7 @@ No credit card and nothing paid. Free tiers can change; check each provider's cu
 2. **New > Blueprint**, pick this repo; Render reads `render.yaml`.
 3. When asked, paste `DATABASE_URL` (the Neon string). `SESSION_SECRET` is generated for you. `SENTRY_DSN` is optional; leave blank.
 4. Deploy. The app creates its tables on first start. The live URL looks like `https://your-app.onrender.com`.
-5. Check `https://<your-url>/healthz` returns `{"ok":true}`.
+5. Check `https://<your-url>/healthz` returns `{"ok":true}` (this one also checks the database; `/ping` checks only that the app is running).
 
 ## 3. Create the owners' login
 
@@ -38,7 +38,7 @@ Clients use `https://<your-url>/book`. Put it on a business card, text it to new
 
 ## 5. Keep it awake (optional, free)
 
-Render's free service sleeps when idle, so the first open can take 30-60 seconds. Create a free monitor at uptimerobot.com (or cron-job.org) that requests `https://<your-url>/healthz` every 10-14 minutes.
+Render's free service sleeps when idle, so the first open can take 30-60 seconds. Create a free monitor at uptimerobot.com (or cron-job.org) that requests `https://<your-url>/ping` every 10-14 minutes. **Use `/ping`, never `/healthz`**: `/healthz` queries the database, and polling it keeps Neon's free compute awake around the clock until its monthly compute allowance runs out, which crashes the app until the next billing period.
 
 ## 6. Backups
 

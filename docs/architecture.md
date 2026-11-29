@@ -181,11 +181,11 @@ A **warning, not a block**: the owners may have a crew. The API returns `overlap
 
 ### Free-tier hosting
 
-Render free web service (sleeps after ~15 minutes idle, so the first open can take 30-60 s) + Neon free Postgres. A free uptime pinger on `/healthz` can keep it warm during the day. The database is plain Postgres, so leaving a provider is a `pg_dump` and restore. Risk: free-tier terms can change.
+Render free web service (sleeps after ~15 minutes idle, so the first open can take 30-60 s) + Neon free Postgres. A free uptime pinger on `/ping` (which does **not** touch the database) can keep the web service warm. Never point a pinger at `/healthz`: it queries Neon, and polling it kept Neon's free compute awake 24/7 until the monthly allowance ran out (2026-11-28). The database is plain Postgres, so leaving a provider is a `pg_dump` and restore. Risk: free-tier terms can change.
 
 ### Observability
 
-- `pino` JSON logs (no PII), request ids, `/healthz` for the host.
+- `pino` JSON logs (no PII), request ids, `/ping` (liveness, no database) for the host and monitors; `/healthz` (also checks the database) for one-off checks.
 - Optional Sentry with request data stripped.
 - `usage_counters` hold anonymous daily counts (`appointments_created`, `appointments_cancelled`; later requests received, SMS sent, translations). Read them with SQL; they are the only source for any number quoted in a résumé.
 

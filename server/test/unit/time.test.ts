@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { localDaysToUtcRange, localToUtc, TimeError, utcToLocal } from '../../src/domain/time.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  localDaysToUtcRange,
+  localToUtc,
+  resolveLocal,
+  TimeError,
+  utcToLocal,
+} from '../../src/domain/time.js';
 
 const hoursBetween = (a: Date, b: Date) => (b.getTime() - a.getTime()) / 3_600_000;
 
@@ -29,6 +35,22 @@ describe('localToUtc', () => {
   it('fall back 2026-11-01: an ambiguous time resolves to the first (PDT) occurrence', () => {
     expect(localToUtc('2026-11-01', '01:30').toISOString()).toBe('2026-11-01T08:30:00.000Z');
     expect(localToUtc('2026-11-01', '09:00').toISOString()).toBe('2026-11-01T17:00:00.000Z'); // PST
+  });
+
+  it('resolves the ambiguous fall-back time the same way whatever today is (summer or winter clock)', () => {
+    for (const now of ['2026-07-01T12:00:00Z', '2026-12-15T12:00:00Z', '2027-03-01T12:00:00Z']) {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(now));
+      try {
+        expect(localToUtc('2026-11-01', '01:30').toISOString()).toBe('2026-11-01T08:30:00.000Z');
+        expect(localToUtc('2026-11-01', '01:00').toISOString()).toBe('2026-11-01T08:00:00.000Z');
+        expect(localToUtc('2026-11-01', '00:59').toISOString()).toBe('2026-11-01T07:59:00.000Z');
+        expect(localToUtc('2026-11-01', '02:00').toISOString()).toBe('2026-11-01T10:00:00.000Z'); // PST
+        expect(resolveLocal('2026-11-01', '01:30').toISOString()).toBe('2026-11-01T08:30:00.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
+    }
   });
 
   it('keeps 09:00 local across the DST change (UTC offset moves, wall clock does not)', () => {

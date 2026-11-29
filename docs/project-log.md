@@ -6,14 +6,29 @@ For how the system works see [architecture.md](architecture.md); for security se
 
 ## Open items (keep this list current)
 
-| Item                                       | Status          | Notes                                                                                                                                                                                                                           |
-| ------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real usage numbers for résumé bullets      | Waiting on time | After 2-4 weeks of real use run `npm run usage -w server`, subtract the baseline in [metrics.md](metrics.md), and **also subtract the test submissions listed there**. Never count development or testing as customer activity. |
-| Render free hours                          | To verify       | Believed to be 750 instance-hours a month, which one always-awake service (about 744 h) fits. Not confirmed; check Render's usage page.                                                                                         |
-| Resend free limits                         | To verify       | Believed ~3,000 emails/month and 100/day. Not confirmed; check resend.com/pricing. The app caps itself at 100/month regardless.                                                                                                 |
-| Dependabot PRs #20-#24                     | Unreviewed      | Small version bumps. May need updating after the 2026-10-29 library fixes. Merge only after review.                                                                                                                             |
-| Texts to the owner (httpSMS)               | Off, optional   | Setup in [sms-setup.md](sms-setup.md).                                                                                                                                                                                          |
-| Feedback from the owners and other testers | Ongoing         | A few months of real use is the current trial. Ask for feedback first when resuming.                                                                                                                                            |
+| Item                                       | Status                                     | Notes                                                                                                                                                                                                                           |
+| ------------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Real usage numbers for résumé bullets      | Waiting on time                            | After 2-4 weeks of real use run `npm run usage -w server`, subtract the baseline in [metrics.md](metrics.md), and **also subtract the test submissions listed there**. Never count development or testing as customer activity. |
+| Neon free compute allowance                | **Outage 2026-11-28; recover and confirm** | See the 2026-11-28 entry. Find the exact reset date in the Neon console (Billing / Usage). Do not resume the keep-awake monitor except on `/ping`.                                                                              |
+| Render free hours                          | To verify                                  | Believed to be 750 instance-hours a month, which one always-awake service (about 744 h) fits. Not confirmed; check Render's usage page.                                                                                         |
+| Resend free limits                         | To verify                                  | Believed ~3,000 emails/month and 100/day. Not confirmed; check resend.com/pricing. The app caps itself at 100/month regardless.                                                                                                 |
+| Dependabot PRs #20-#24                     | Unreviewed                                 | Small version bumps. May need updating after the 2026-10-29 library fixes. Merge only after review.                                                                                                                             |
+| Texts to the owner (httpSMS)               | Off, optional                              | Setup in [sms-setup.md](sms-setup.md).                                                                                                                                                                                          |
+| Feedback from the owners and other testers | Ongoing                                    | A few months of real use is the current trial. Ask for feedback first when resuming.                                                                                                                                            |
+
+## 2026-11-28: outage, Neon quota exceeded
+
+**What happened.** Render emailed "Exited with status 1". The Render log showed the app crashing at startup in the database setup step with Neon's error `Your account or project has exceeded the quota. Upgrade your plan to increase limits.` With no database the app cannot start, so it restarted in a loop and the site did not respond. The exact start time of the outage was not recorded.
+
+**Cause (most likely, not yet confirmed in the Neon console).** The free UptimeRobot monitor added on 2026-10-21 requested `/healthz` every 5 minutes, and `/healthz` runs `SELECT 1` against Neon. That kept Neon's free compute awake around the clock for about five weeks. Neon's free plan allows roughly 100 compute-hours a month per project (from Neon's own FAQ; the billing docs mention a different figure, so check the console), and a small compute running 24/7 is about 180 hours, so the allowance runs out partway through the month. When it does, Neon suspends the compute (data is kept) until the next billing period. The app then cannot connect. **This was a mistake in the keep-awake advice: pointing a pinger at a route that queries the database defeats Neon's scale-to-zero.**
+
+**Immediate steps taken.** The UptimeRobot monitor was paused. Nothing was paid for, and no data is believed lost (Neon states that data is not deleted when compute is suspended).
+
+**Fix in code.** New `/ping` route that answers without touching the database; `render.yaml` health check and any monitor now use `/ping`; `/healthz` stays as a database-checking route for one-off checks only. A test proves `/ping` works with the database down. Docs (`deploy.md`, `architecture.md`) now say never to poll `/healthz`.
+
+**Also found, same day.** Two daylight-saving tests started failing on 2026-11-28. Luxon resolves an ambiguous fall-back time (01:30 on the day clocks go back) using the offset in force _today_, so the app's documented rule "use the first occurrence" held in summer and broke in winter. `localToUtc` and `resolveLocal` now always choose the first occurrence, with a test that runs under summer, winter, and spring clocks. The practical risk was tiny (a cleaning at 01:00-02:00 on one night a year), but the behavior is now deterministic.
+
+**Lessons.** Pinging a route that queries the database defeats scale-to-zero and burns a free database's monthly allowance; use a no-database route. Check every free-tier allowance (database compute hours, not just hosting hours) before recommending anything that runs 24/7. A test that depends on the clock's season will fail when the season changes: freeze the clock or make the code independent of it.
 
 ## 2026-10-29: email alert, security advisories
 
@@ -39,7 +54,7 @@ For how the system works see [architecture.md](architecture.md); for security se
 ## 2026-10-21: keep-awake monitor
 
 - Render's free service sleeps after about 15 minutes idle, so the first visitor waited up to two minutes (one cold start measured at 22 s).
-- Added a free UptimeRobot monitor that requests `https://<app>/healthz` every 5 minutes. A one-off "down" from the Europe probe during the first check was a timeout while the app was waking; all regions were up afterward.
+- Added a free UptimeRobot monitor that requested `https://<app>/healthz` every 5 minutes (**this was later found to exhaust Neon's free compute allowance; see 2026-11-28, use `/ping`**). A one-off "down" from the Europe probe during the first check was a timeout while the app was waking; all regions were up afterward.
 - PR #19: docs now say translation is live and verified.
 
 ## 2026-10-16: booking form changes and translation
